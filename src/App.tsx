@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowUpRight, Check, ImagePlus, Link2, LoaderCircle, ScanSearch, Sparkles, X } from "lucide-react";
+import { Download, ExternalLink, LoaderCircle } from "lucide-react";
 
-type Result = { image: string; count: number; source: string; width: number; height: number };
+type Result = { image: string; width: number; height: number };
 type Post = { images: string[]; source: string };
+type Loaded = { bitmaps: ImageBitmap[]; source: string };
 type Layout = "auto" | "row" | "column" | "grid";
 
 const API_URL = import.meta.env.DEV ? "http://127.0.0.1:3001" : "";
-const LAYOUTS: [Layout, string][] = [["auto", "자동"], ["row", "가로"], ["column", "세로"], ["grid", "격자"]];
+const LAYOUTS: [Layout, string][] = [["auto", "Auto"], ["row", "Row"], ["column", "Column"], ["grid", "Grid"]];
 
 async function readError(response: Response): Promise<string> {
   const data = await response.json().catch(() => null);
-  return data?.error ?? `API 요청에 실패했어. (HTTP ${response.status})`;
+  return data?.error ?? `Request failed (HTTP ${response.status}).`;
 }
 
 async function loadImage(source: string): Promise<ImageBitmap> {
@@ -19,11 +20,11 @@ async function loadImage(source: string): Promise<ImageBitmap> {
   return createImageBitmap(await response.blob());
 }
 
-async function stitch(images: ImageBitmap[], layout: Layout, source: string): Promise<Result> {
+async function stitch(images: ImageBitmap[], layout: Layout): Promise<Result> {
   const sameHeight = images.every(image => image.height === images[0].height);
   const sameWidth = images.every(image => image.width === images[0].width);
   if (layout === "auto" && !sameHeight && !sameWidth) {
-    throw new Error("배치를 자동으로 정하지 못했어. 가로, 세로, 격자 중에서 골라줘.");
+    throw new Error("Auto layout can’t fit these images. Choose Row, Column, or Grid.");
   }
   const columns = layout === "row" || (layout === "auto" && sameHeight) ? images.length : layout === "grid" ? 2 : 1;
   const cellWidth = Math.max(...images.map(image => image.width));
@@ -45,34 +46,55 @@ async function stitch(images: ImageBitmap[], layout: Layout, source: string): Pr
     return position;
   });
   const height = Math.max(...images.map((image, index) => positions[index].y + image.height));
-  if (width * height > 90_000_000) throw new Error("조립 결과 해상도가 너무 커.");
+  if (width * height > 90_000_000) throw new Error("The merged image is too large.");
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext("2d");
-  if (!context) throw new Error("캔버스를 만들지 못했어.");
+  if (!context) throw new Error("Your browser couldn’t create a canvas.");
   images.forEach((image, index) => context.drawImage(image, positions[index].x, positions[index].y));
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/png"));
-  if (!blob) throw new Error("이미지가 너무 커서 PNG로 만들지 못했어.");
-  return { image: URL.createObjectURL(blob), count: images.length, source, width, height };
+  if (!blob) throw new Error("The image is too large to export as PNG.");
+  return { image: URL.createObjectURL(blob), width, height };
 }
 
 export default function App() {
   const [url, setUrl] = useState("");
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [layout, setLayout] = useState<Layout>("auto");
   const [result, setResult] = useState<Result | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [layout, setLayout] = useState<Layout>("auto");
 
-  useEffect(() => () => {
-    if (result) URL.revokeObjectURL(result.image);
-  }, [result]);
+  useEffect(() => {
+    setResult(null);
+    if (!loaded) return;
+    let cancelled = false;
+    let image = "";
+    setError("");
+    stitch(loaded.bitmaps, layout)
+      .then(next => {
+        image = next.image;
+        if (cancelled) {
+          URL.revokeObjectURL(image);
+          return;
+        }
+        setResult(next);
+      })
+      .catch((cause: Error) => {
+        if (!cancelled) setError(cause.message);
+      });
+    return () => {
+      cancelled = true;
+      if (image) URL.revokeObjectURL(image);
+    };
+  }, [loaded, layout]);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setError("");
-    setResult(null);
+    setLoaded(null);
     setLoading(true);
     try {
       const response = await fetch(`${API_URL}/api/post`, {
@@ -82,10 +104,9 @@ export default function App() {
       });
       if (!response.ok) throw new Error(await readError(response));
       const post = await response.json() as Post;
-      const images = await Promise.all(post.images.map(loadImage));
-      setResult(await stitch(images, layout, post.source));
+      setLoaded({ bitmaps: await Promise.all(post.images.map(loadImage)), source: post.source });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "처리 중 오류가 발생했어.");
+      setError(cause instanceof Error ? cause.message : "Something went wrong.");
     } finally {
       setLoading(false);
     }
@@ -93,60 +114,32 @@ export default function App() {
 
   return (
     <main className="shell">
-      <nav className="topbar">
-        <a className="brand" href="#"><span className="brand-mark"><Sparkles size={17} /></span> merge<span>illust</span></a>
-        <span className="top-note">IMAGE RECONSTRUCTION TOOL</span>
-      </nav>
+      <h1>Merge Illust</h1>
 
-      <section className="hero">
-        <div className="eyebrow"><span /> FROM POST TO PICTURE</div>
-        <h1>흩어진 일러스트를<br /><em>하나의 그림</em>으로.</h1>
-        <p className="intro">분할된 이미지가 올라온 게시물 링크를 붙여넣어 봐.<br />이미지를 찾아 하나의 캔버스로 조립해 줄게.</p>
+      <form className="url-form" onSubmit={handleSubmit}>
+        <input value={url} onChange={event => setUrl(event.target.value)} placeholder="Paste an X post link" aria-label="X post link" type="url" required />
+        <button disabled={loading || !url.trim()} type="submit">
+          {loading && <LoaderCircle className="spin" size={16} />}
+          {loading ? "Merging" : "Merge"}
+        </button>
+      </form>
 
-        <form className="url-form" onSubmit={handleSubmit}>
-          <div className="input-wrap">
-            <Link2 size={19} />
-            <input value={url} onChange={event => setUrl(event.target.value)} placeholder="X 게시물 링크를 붙여넣어" type="url" required />
-            {url && <button className="clear" type="button" onClick={() => setUrl("")} aria-label="링크 지우기"><X size={16} /></button>}
-          </div>
-          <button className="submit" disabled={loading || !url.trim()} type="submit">
-            {loading ? <LoaderCircle className="spin" size={18} /> : <ScanSearch size={18} />}
-            {loading ? "분석 중" : "일러스트 조립"}
-          </button>
-        </form>
-        <div className="form-hint">
-          <label>배치 <select value={layout} onChange={event => setLayout(event.target.value as Layout)}>
-            {LAYOUTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select></label>
+      {error && <p className="error" role="alert">{error}</p>}
+
+      <div className="toolbar">
+        <div className="segmented" role="group" aria-label="Layout">
+          {LAYOUTS.map(([value, label]) => <button key={value} type="button" aria-pressed={layout === value} onClick={() => setLayout(value)}>{label}</button>)}
         </div>
-        <div className="form-hint"><span><Check size={13} /> 이미지 업로드 불필요</span><span><Check size={13} /> 공개 게시물 지원</span></div>
-      </section>
-
-      {error && <div className="error"><X size={17} /> {error}</div>}
-
-      <section className="workspace">
-        <div className="section-head">
-          <div><div className="section-kicker">PREVIEW</div><h2>결과 미리보기</h2></div>
-          {result && <span className="image-meta">{result.width} × {result.height} · {result.count}개 이미지</span>}
-        </div>
-        <div className={`preview ${result ? "has-result" : ""}`}>
-          {result ? (
-            <img src={result.image} alt="조립된 일러스트" />
-          ) : (
-            <div className="empty-state">
-              <div className="empty-icon"><ImagePlus size={25} strokeWidth={1.5} /></div>
-              <strong>아직 조립된 이미지가 없어</strong>
-              <span>위에 게시물 링크를 입력하면 여기에 결과가 표시돼.</span>
-            </div>
-          )}
-        </div>
-        {result && <div className="result-actions">
-          <a className="download" href={result.image} download="merged-illust.png"><ArrowDownToLine size={17} /> PNG 다운로드</a>
-          <a className="source-link" href={result.source} target="_blank" rel="noreferrer">원본 게시물 <ArrowUpRight size={14} /></a>
+        {result && loaded && <div className="actions">
+          <span>{result.width} × {result.height}</span>
+          <a href={loaded.source} target="_blank" rel="noreferrer"><ExternalLink size={15} /> Post</a>
+          <a className="download" href={result.image} download="merged-illust.png"><Download size={15} /> Download</a>
         </div>}
-      </section>
+      </div>
 
-      <footer><span>MERGE ILLUST</span><span>MADE FOR ARTWORKS THAT BELONG TOGETHER.</span></footer>
+      <div className="preview">
+        {result ? <img src={result.image} alt="Merged illustration" /> : <p>{loading ? "Loading images…" : "The merged image appears here."}</p>}
+      </div>
     </main>
   );
 }
