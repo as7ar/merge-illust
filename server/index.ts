@@ -21,38 +21,19 @@ function extractTweetId(input: string): string {
   return match[1];
 }
 
-async function fetchTweet(id: string): Promise<any> {
-  const endpoint = new URL("https://cdn.syndication.twimg.com/tweet-result");
-  endpoint.searchParams.set("id", id);
-  endpoint.searchParams.set("lang", "ko");
-  endpoint.searchParams.set("token", ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, ""));
-  const response = await fetch(endpoint, {
-    headers: {
-      "User-Agent": "Googlebot",
-      "Accept": "application/json"
-    },
+async function fetchImageUrls(id: string): Promise<string[]> {
+  const response = await fetch(`https://api.fxtwitter.com/status/${id}`, {
+    headers: { "User-Agent": "MergeIllust/0.1 (+https://github.com/as7ar/merge-illust)", "Accept": "application/json" },
     signal: AbortSignal.timeout(12_000)
   });
-  if (!response.ok) {
-    throw new Error(response.status === 404
-      ? "게시물을 찾을 수 없거나 비공개 게시물이야."
-      : `X 게시물 조회에 실패했어. (HTTP ${response.status})`);
-  }
+  if (response.status === 401) throw new Error("비공개 계정의 게시물은 가져올 수 없어.");
+  if (response.status === 404) throw new Error("게시물을 찾을 수 없어.");
+  if (!response.ok) throw new Error(`게시물 조회에 실패했어. (HTTP ${response.status})`);
 
-  const body = await response.text();
-  try {
-    return JSON.parse(body);
-  } catch {
-    throw new Error("X가 게시물 JSON 대신 HTML 또는 잘못된 응답을 반환했어.");
-  }
-}
-
-function extractImageUrls(tweet: any): string[] {
-  const details = (tweet.mediaDetails ?? [])
-    .filter((item: any) => item?.type === "photo")
-    .map((item: any) => item.media_url_https);
-  const sources = details.length > 0 ? details : (tweet.photos ?? []).map((item: any) => item?.url);
-  return [...new Set<string>(sources.filter(Boolean))].slice(0, MAX_IMAGES);
+  const data: any = await response.json().catch(() => null);
+  if (!data?.tweet) throw new Error("게시물 조회 응답을 읽지 못했어.");
+  const photos: any[] = data.tweet.media?.photos ?? [];
+  return [...new Set<string>(photos.map(photo => photo?.url).filter(Boolean))].slice(0, MAX_IMAGES);
 }
 
 function isImageUrl(url: URL): boolean {
@@ -64,8 +45,7 @@ app.get("/api/health", (_req, res) => res.json({ ok: true, service: "merge-illus
 app.post("/api/post", async (req, res) => {
   try {
     const { url } = requestSchema.parse(req.body);
-    const tweet = await fetchTweet(extractTweetId(url));
-    const images = extractImageUrls(tweet);
+    const images = await fetchImageUrls(extractTweetId(url));
     if (images.length === 0) throw new Error("게시물에서 이미지를 찾지 못했어. 민감한 콘텐츠나 비공개 게시물은 조회되지 않을 수 있어.");
     res.json({ images, source: url });
   } catch (error) {
