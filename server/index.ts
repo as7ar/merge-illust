@@ -150,4 +150,8 @@ app.post("/api/stitch", async (req, res) => {
   }
 });
 
-app.listen(3001, () => console.log("Merge Illust API listening on http://localhost:3001"));
+export default app;
+
+if (!process.env.VERCEL) {
+  app.listen(3001, () => console.log("Merge Illust API listening on http://localhost:3001"));
+}
