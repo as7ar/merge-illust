@@ -25,7 +25,7 @@ async function fetchTweet(id: string): Promise<any> {
   const endpoint = new URL("https://cdn.syndication.twimg.com/tweet-result");
   endpoint.searchParams.set("id", id);
   endpoint.searchParams.set("lang", "ko");
-  endpoint.searchParams.set("token", ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\\.)/g, ""));
+  endpoint.searchParams.set("token", ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, ""));
   const response = await fetch(endpoint, {
     headers: {
       "User-Agent": "Googlebot",
