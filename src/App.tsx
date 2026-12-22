@@ -16,7 +16,8 @@ export default function App() {
     setResult(null);
     setLoading(true);
     try {
-      const response = await fetch("/api/stitch", {
+      const apiUrl = import.meta.env.DEV ? "http://127.0.0.1:3001" : "";
+      const response = await fetch(`${apiUrl}/api/stitch`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url })
@@ -26,10 +27,9 @@ export default function App() {
       try {
         data = JSON.parse(body) as Result | ApiError;
       } catch {
+        const contentType = response.headers.get("content-type") ?? "알 수 없음";
         throw new Error(
-          response.status >= 500
-            ? "API 서버가 실행 중이 아니거나 서버에서 HTML 오류 페이지를 반환했어. 터미널에서 서버 로그를 확인해."
-            : "서버가 JSON이 아닌 응답을 반환했어. API 주소와 서버 상태를 확인해."
+          `API가 JSON이 아닌 응답을 반환했어. HTTP ${response.status}, Content-Type: ${contentType}. 개발 환경에서는 npm run dev로 프론트엔드와 API 서버를 함께 실행해야 해.`
         );
       }
       if (!response.ok) {
