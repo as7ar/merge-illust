@@ -21,9 +21,24 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ url })
       });
-      const data = await response.json() as Result | ApiError;
-      if (!response.ok) throw new Error("error" in data ? data.error : "이미지를 가져오지 못했어.");
-      setResult(data as Result);
+      const body = await response.text();
+      let data: Result | ApiError;
+      try {
+        data = JSON.parse(body) as Result | ApiError;
+      } catch {
+        throw new Error(
+          response.status >= 500
+            ? "API 서버가 실행 중이 아니거나 서버에서 HTML 오류 페이지를 반환했어. 터미널에서 서버 로그를 확인해."
+            : "서버가 JSON이 아닌 응답을 반환했어. API 주소와 서버 상태를 확인해."
+        );
+      }
+      if (!response.ok) {
+        throw new Error("error" in data ? data.error : `이미지를 가져오지 못했어. (HTTP ${response.status})`);
+      }
+      if (!("image" in data) || typeof data.image !== "string") {
+        throw new Error("서버 응답에 조립된 이미지가 없어.");
+      }
+      setResult(data);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "처리 중 오류가 발생했어.");
     } finally {
