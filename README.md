@@ -6,7 +6,7 @@ X 게시물 링크만 입력하면 게시물에 첨부된 이미지를 가져와
 
 - Frontend: React, TypeScript, Vite
 - Backend: Node.js, Express
-- Image processing: Sharp
+- Image processing: Canvas (브라우저)
 
 ## Development
 
@@ -21,7 +21,8 @@ Vite 프론트엔드는 `5173`, API 서버는 `3001` 포트에서 실행한다.
 
 - X 공개 게시물 URL에서 게시물 ID 추출
 - X Syndication endpoint를 통한 게시물 이미지 조회
-- 원본 이미지 다운로드 및 PNG 변환
+- 원본 이미지 프록시 및 브라우저에서 PNG 조립
+- 배치 선택 (자동, 가로, 세로, 2열 격자)
 - 동일한 높이 또는 너비로 분할된 이미지의 기본 조립
 - 결과 미리보기 및 PNG 다운로드
 
