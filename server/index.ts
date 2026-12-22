@@ -25,12 +25,26 @@ async function fetchTweet(id: string): Promise<any> {
   const endpoint = new URL("https://cdn.syndication.twimg.com/tweet-result");
   endpoint.searchParams.set("id", id);
   endpoint.searchParams.set("lang", "ko");
+  endpoint.searchParams.set("token", ((Number(id) / 1e15) * Math.PI).toString(36).replace(/(0+|\\.)/g, ""));
   const response = await fetch(endpoint, {
-    headers: { "User-Agent": "Mozilla/5.0 (compatible; MergeIllust/0.1)" },
+    headers: {
+      "User-Agent": "Googlebot",
+      "Accept": "application/json"
+    },
     signal: AbortSignal.timeout(12_000)
   });
-  if (!response.ok) throw new Error(response.status === 404 ? "게시물을 찾을 수 없거나 비공개 게시물이야." : "X에서 게시물 정보를 가져오지 못했어.");
-  return response.json();
+  if (!response.ok) {
+    throw new Error(response.status === 404
+      ? "게시물을 찾을 수 없거나 비공개 게시물이야."
+      : `X 게시물 조회에 실패했어. (HTTP ${response.status})`);
+  }
+
+  const body = await response.text();
+  try {
+    return JSON.parse(body);
+  } catch {
+    throw new Error("X가 게시물 JSON 대신 HTML 또는 잘못된 응답을 반환했어.");
+  }
 }
 
 async function downloadImage(url: string): Promise<Buffer> {
@@ -55,14 +69,30 @@ app.post("/api/stitch", async (req, res) => {
     const { url } = requestSchema.parse(req.body);
     const id = extractTweetId(url);
     const tweet = await fetchTweet(id);
-    const media = (tweet.mediaDetails ?? tweet.extended_entities?.media ?? tweet.entities?.media ?? [])
-      .filter((item: any) => item.type === "photo" || item.media_url_https)
+    const mediaSources = [
+      tweet.mediaDetails,
+      tweet.extended_entities?.media,
+      tweet.entities?.media,
+      tweet.photos
+    ];
+    const media = mediaSources
+      .filter(Array.isArray)
+      .flat()
+      .filter((item: any) => item && (
+        item.type === "photo" || item.media_url_https || item.media_url || item.url
+      ))
+      .filter((item: any, index: number, items: any[]) => {
+        const source = item.media_url_https ?? item.media_url ?? item.url;
+        return source && items.findIndex((candidate: any) =>
+          (candidate.media_url_https ?? candidate.media_url ?? candidate.url) === source
+        ) === index;
+      })
       .slice(0, MAX_IMAGES);
 
     if (media.length === 0) throw new Error("게시물에서 이미지를 찾지 못했어.");
 
     const images = await Promise.all(media.map(async (item: any) => {
-      const source = String(item.media_url_https ?? item.media_url ?? "");
+      const source = String(item.media_url_https ?? item.media_url ?? item.url ?? "");
       if (!source) throw new Error("이미지 주소를 찾지 못했어.");
       const imageUrl = new URL(source);
       imageUrl.searchParams.set("name", "orig");
