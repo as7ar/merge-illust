@@ -64,6 +64,8 @@ async function downloadImage(url: string): Promise<Buffer> {
   return data;
 }
 
+app.get("/api/health", (_req, res) => res.json({ ok: true, service: "merge-illust-api" }));
+
 app.post("/api/stitch", async (req, res) => {
   try {
     const { url } = requestSchema.parse(req.body);
